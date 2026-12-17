@@ -28,7 +28,12 @@ not a CDN pointer like the desktop clients use.
    to just `genspark-ai/cc-conversation-archiver`, or a GitHub App installation
    token). Cross-org pushes can't use the default `GITHUB_TOKEN`.
 3. **Add it as an Actions secret** in the gen-spark repo named
-   `CC_ARCHIVER_PUBLISH_TOKEN` (Settings → Secrets and variables → Actions).
+   `CC_ARCHIVER_PUBLISH_TOKEN` (Settings → Secrets and variables → Actions),
+   and **seal the same value into the cicd cluster** as key
+   `CC_ARCHIVER_PUBLISH_TOKEN` of the ns-`ci` Secret `release-publish-env`
+   (`helm/cicd/ci-ops/config/templates/ci/secrets/sealedsecret-release-publish-env.yaml`,
+   the `sealed-secrets` skill; rotate by resealing, then apply the ci-ops
+   bundle) for the Argo path below.
 
 ## Cutting a release
 
@@ -39,7 +44,18 @@ not a CDN pointer like the desktop clients use.
 2. **Run the workflow.** Actions → **CC Archiver Release** → *Run workflow*
    (optionally tick *dry run* first to stage + validate without publishing).
 
-   It runs the plugin test suite, then mirrors the plugin tree to the public
+   **Argo (pending activation, MAI-8763).** The same job exists as the Argo
+   WorkflowTemplate `cc-archiver-release`
+   (`helm/cicd/ci-ops/config/templates/ci/workflowtemplates/workflowtemplate-cc-archiver-release.yaml`,
+   ci-ops bundle), Submit form = the one `dry_run` field:
+   <https://cicd.sspark.ai/workflow-templates/ci/cc-archiver-release?sidePanel=submit>
+   or `argo -n ci submit --from workflowtemplate/cc-archiver-release -p dry_run=true`.
+   Verify-first cutover: it becomes the release path only after the ci-ops
+   bundle is applied and a real `dry_run=true` UI Submit is green; the GHA
+   workflow is deleted in a follow-up PR at that point. Until then release
+   through GHA only — both paths publish to the same public repo.
+
+   The workflow runs the plugin test suite, then mirrors the plugin tree to the public
    repo's `main` (the plugin's `.claude-plugin/marketplace.json` becomes the
    repo-root marketplace manifest), tags it
    `conversation-archiver--v<version>`, and cuts a matching GitHub Release.
@@ -52,7 +68,8 @@ the published Release rather than the tag, so a rerun after a partial failure �
 e.g. the tag got pushed but the release wasn't created — can still finish.)
 
 It must be dispatched from `main` (it hard-fails otherwise and always checks out
-`main`), so an unmerged version bump on a feature branch can never be published.
+`main`; the Argo template has no ref to choose and always releases `main`'s
+tip), so an unmerged version bump on a feature branch can never be published.
 
 ## Notes
 

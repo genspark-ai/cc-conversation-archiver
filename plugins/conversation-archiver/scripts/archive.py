@@ -1890,6 +1890,10 @@ def _maybe_notify(session_id: str, event: str, summary: dict) -> None:
             title=title,
             body=body,
             tmux=notify.tmux_context(),
+            # Completion notification: carries the idle state but is NOT
+            # silent, so the inbox row and toast keep working. activity.py
+            # publishes the same state on the tmux options.
+            activity="idle",
         )
         if emitted and summary.get("title"):
             # Keep the fast-path title reporter (report_title.py) in sync so

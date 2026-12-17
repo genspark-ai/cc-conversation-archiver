@@ -340,7 +340,22 @@ def report(payload: dict) -> bool:
 def main() -> None:
     raw = sys.stdin.read()
     payload = json.loads(raw) if raw.strip() else {}
-    report(payload)
+    try:
+        report(payload)
+    finally:
+        # Piggybacks on the existing PostToolUse/PostToolUseFailure process
+        # instead of adding a second hook per tool call: a tool that ran
+        # (whether it succeeded or failed) on the same agent that raised the
+        # permission prompt means the prompt was answered, so `waiting` goes
+        # back to `busy`.
+        if payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure"):
+            import activity  # sibling module in this scripts/ dir
+
+            agent_id = payload.get("agent_id")
+            activity.restore_busy(
+                payload.get("session_id") or "",
+                agent_id=agent_id if isinstance(agent_id, str) else "",
+            )
 
 
 if __name__ == "__main__":

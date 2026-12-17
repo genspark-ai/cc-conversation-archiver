@@ -213,9 +213,11 @@ your machine (the folder containing `.claude-plugin/marketplace.json`):
 
 Development happens in the gen-spark monorepo under
 `toolkits/cc-conversation-archiver/**`; releases are **mirrored** to the public
-repo by the **CC Archiver Release** GitHub Action — never hand-edit the public
-repo. The flow: bump `version` in `.claude-plugin/plugin.json` via a normal
-reviewed PR, merge to `main`, then dispatch the workflow from `main` (it tags
+repo by the **CC Archiver Release** GitHub Action (its Argo form, the
+`cc-archiver-release` WorkflowTemplate on the cicd cluster, takes over once
+verified — see `RELEASING.md`) — never hand-edit the public repo. The flow:
+bump `version` in `.claude-plugin/plugin.json` via a normal reviewed PR, merge
+to `main`, then dispatch the workflow from `main` (it tags
 `conversation-archiver--v<version>`, cuts a matching GitHub Release, and refuses
 to run if that release already exists — which forces the version bump first).
 See [`RELEASING.md`](../../RELEASING.md) for the full procedure.

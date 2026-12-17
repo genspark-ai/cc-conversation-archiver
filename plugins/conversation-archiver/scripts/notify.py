@@ -26,7 +26,9 @@ be arranged) it silently does nothing and never raises.
 Wire protocol (also parsed by GenTerminal's utils/osc.ts):
     ESC ] 9999 ; <base64(JSON)> ESC \\
 where JSON is {v, magic:"genterm-notify", source, sourceId, event, title,
-body, tmux?}. tmux = {socket, session, windowId, windowIndex, windowName}.
+body, tmux?, activity?, silent?}. tmux = {socket, session, windowId,
+windowIndex, windowName}; activity = "busy" | "waiting" | "idle"; silent = true
+for a pure state transition (no inbox row, no OS toast).
 """
 from __future__ import annotations
 
@@ -35,6 +37,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 OSC_PREFIX = "\033]9999;"
 ST = "\033\\"
@@ -129,9 +132,35 @@ def _target_tty() -> str | None:
     return None
 
 
+ACTIVITIES = ("busy", "waiting", "idle")
+
+
+def set_tmux_agent_state(activity: str, now: float | None = None) -> bool:
+    """Mirror the agent state into the pane's tmux session options
+    `@gt_agent_state` / `@gt_agent_ts`, which GenTerminal reads for sessions
+    whose tab is not attached (no OSC stream reaches it then). One tmux call
+    with a short timeout; returns False (never raises) outside tmux or when
+    tmux is missing or fails."""
+    if activity not in ACTIVITIES or not os.environ.get("TMUX"):
+        return False
+    pane = os.environ.get("TMUX_PANE")
+    target = ["-t", pane] if pane else []
+    ts = str(int(time.time() if now is None else now))
+    try:
+        res = subprocess.run(
+            ["tmux", "set-option", *target, "@gt_agent_state", activity,
+             ";", "set-option", *target, "@gt_agent_ts", ts],
+            capture_output=True, timeout=2,
+        )
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        return False
+    return res.returncode == 0
+
+
 def emit(source: str, source_id: str, event: str, title: str,
          body: str = "", tmux: dict | None = None,
-         target_tty: str | None = None) -> bool:
+         target_tty: str | None = None, activity: str | None = None,
+         silent: bool = False) -> bool:
     """Emit one notification to the terminal. Returns True if the sequence was
     written, False otherwise (no usable tty, write error). Never raises.
 
@@ -139,7 +168,11 @@ def emit(source: str, source_id: str, event: str, title: str,
     (setsid daemon) has no controlling terminal AND no useful ancestor chain,
     so _target_tty()'s non-tmux fallbacks both fail there. Callers that spawn
     such a process should resolve the tty while they still can (hook context)
-    and pass it down."""
+    and pass it down.
+
+    `activity` ("busy" / "waiting" / "idle") drives GenTerminal's sidebar
+    indicator; `silent` marks a pure state transition that must not create an
+    inbox row or OS toast. Completion notifications leave `silent` False."""
     if not source or not source_id or not title:
         return False
     payload: dict = {
@@ -153,6 +186,10 @@ def emit(source: str, source_id: str, event: str, title: str,
     }
     if tmux:
         payload["tmux"] = tmux
+    if activity in ACTIVITIES:
+        payload["activity"] = activity
+    if silent:
+        payload["silent"] = True
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     seq = OSC_PREFIX + base64.b64encode(raw).decode("ascii") + ST
 
